@@ -1,0 +1,3 @@
+## LuaObfuscator
+
+https://luaobfuscator.com/
