@@ -51,6 +51,32 @@ fn normalize_crlf(raw: &[u8]) -> Vec<u8> {
     out
 }
 
+fn trim_blank_edges(data: &[u8]) -> Vec<u8> {
+    let is_ws = |b: u8| matches!(b, b' ' | b'\t' | b'\r' | b'\n');
+
+    let mut end = data.len();
+    while end > 0 && is_ws(data[end - 1]) {
+        end -= 1;
+    }
+
+    let mut start = 0;
+    let mut i = 0;
+    while i < end {
+        match data[i] {
+            b'\n' => start = i + 1,
+            b' ' | b'\t' | b'\r' => {}
+            _ => break,
+        }
+        i += 1;
+    }
+
+    data[start..end].to_vec()
+}
+
+fn normalize(raw: &[u8]) -> Vec<u8> {
+    trim_blank_edges(&normalize_crlf(raw))
+}
+
 fn find_repo_root() -> PathBuf {
     if let Ok(exe) = std::env::current_exe() {
         for a in exe.ancestors() {
@@ -181,7 +207,7 @@ fn main() {
                 }
             };
             let fixed = if std::str::from_utf8(&raw).is_ok() {
-                normalize_crlf(&raw)
+                normalize(&raw)
             } else {
                 raw.clone()
             };
@@ -246,7 +272,7 @@ fn main() {
         if keeper.needs_fix {
             match fs::read(&keeper.path) {
                 Ok(raw) => {
-                    if let Err(e) = fs::write(&keeper.path, normalize_crlf(&raw)) {
+                    if let Err(e) = fs::write(&keeper.path, normalize(&raw)) {
                         eprintln!("Could not rewrite {}: {}", rel(&repo_root, &keeper.path), e);
                     }
                 }
