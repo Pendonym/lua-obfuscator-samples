@@ -8,7 +8,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use walkdir::{DirEntry, WalkDir};
 
-const EXTENSIONS: [&str; 3] = ["lua", "luau", "txt"];
+const EXTENSIONS: [&str; 4] = ["lua", "luau", "txt", "json"];
 
 struct Entry {
     path: PathBuf,
@@ -19,6 +19,13 @@ fn has_ext(p: &Path) -> bool {
     p.extension().and_then(|e| e.to_str()).map_or(false, |e| {
         EXTENSIONS.contains(&e.to_ascii_lowercase().as_str())
     })
+}
+
+fn target_ext(p: &Path) -> &'static str {
+    match p.extension().and_then(|e| e.to_str()) {
+        Some(e) if e.eq_ignore_ascii_case("json") => "json",
+        _ => "luau",
+    }
 }
 
 fn rel(root: &Path, p: &Path) -> String {
@@ -196,7 +203,7 @@ fn main() {
         files.len()
     );
 
-    let hashed: Vec<(String, Entry)> = files
+    let hashed: Vec<((String, &'static str), Entry)> = files
         .par_iter()
         .filter_map(|p| {
             let raw = match fs::read(p) {
@@ -213,7 +220,7 @@ fn main() {
             };
             let hash = hex(&Sha256::digest(&fixed));
             Some((
-                hash,
+                (hash, target_ext(p)),
                 Entry {
                     path: p.clone(),
                     needs_fix: fixed != raw,
@@ -222,11 +229,11 @@ fn main() {
         })
         .collect();
 
-    let mut map: HashMap<String, Vec<Entry>> = HashMap::new();
-    for (h, e) in hashed {
-        map.entry(h).or_default().push(e);
+    let mut map: HashMap<(String, &'static str), Vec<Entry>> = HashMap::new();
+    for (k, e) in hashed {
+        map.entry(k).or_default().push(e);
     }
-    let mut groups: Vec<(String, Vec<Entry>)> = map.into_iter().collect();
+    let mut groups: Vec<((String, &'static str), Vec<Entry>)> = map.into_iter().collect();
     groups.sort_by(|a, b| a.0.cmp(&b.0));
 
     println!(
@@ -243,11 +250,11 @@ fn main() {
     };
     let total_groups = groups.len();
 
-    for (i, (hash, members)) in groups.iter_mut().enumerate() {
+    for (i, ((hash, ext), members)) in groups.iter_mut().enumerate() {
         if i > 0 && i % 5000 == 0 {
             println!("...{} / {}", i, total_groups);
         }
-        let target_name = format!("{}.luau", &hash[..16]);
+        let target_name = format!("{}.{}", &hash[..16], ext);
 
         let unsorted = |e: &Entry| {
             rel(&repo_root, &e.path)
